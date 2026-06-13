@@ -1,0 +1,20 @@
+[package]
+name = "fleet-conservation"
+version = "0.1.0"
+edition = "2021"
+description = "Conservation law tracker: γ + η = C budget tracking for agent operations"
+license = "MIT"
+
+[[bin]]
+name = "fleet-conservation"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+colored = "2"
+
+[dev-dependencies]
+pretty_assertions = "1"

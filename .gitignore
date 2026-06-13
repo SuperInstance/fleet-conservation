@@ -1,0 +1,5 @@
+/target
+*.secret
+.env
+credentials.*
+target/
