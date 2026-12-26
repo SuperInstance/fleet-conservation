@@ -7,7 +7,7 @@ use fleet_conservation::*;
 
 #[derive(Parser)]
 #[command(name = "fleet-conservation")]
-#[command(about = "🔬 Conservation law tracker: γ + η = C")]
+#[command(about = "🔬 Generation and innovation score tracker: γ + η = C")]
 #[command(version)]
 struct Cli {
     #[command(subcommand)]
@@ -105,36 +105,28 @@ fn run_demo() {
 }
 
 fn run_check(gamma: Option<f64>, eta: Option<f64>) {
-    let gamma = gamma.unwrap_or(0.0);
-    let eta = eta.unwrap_or(0.0);
+    let score = |v: Option<f64>| v.filter(|x| (0.0..=1.0).contains(x));
+    let (Some(gamma), Some(eta)) = (score(gamma), score(eta)) else {
+        eprintln!("check needs --gamma and --eta, each between 0 and 1");
+        std::process::exit(2);
+    };
     let conservation = gamma + eta;
     let drift = (conservation - 1.0).abs();
-
     let config = BudgetConfig::default();
-    let status = if drift <= config.drift_tolerance {
-        DriftStatus::Balanced
-    } else if gamma > eta + config.drift_tolerance {
-        DriftStatus::GenerationHeavy
-    } else {
-        DriftStatus::InnovationHeavy
-    };
+    let within = config.is_drift_acceptable(drift);
 
     println!("γ = {:.4}", gamma);
     println!("η = {:.4}", eta);
-    println!(
-        "C = {:.4} {}",
-        conservation,
-        if drift <= 0.15 { "✓" } else { "✗" }
-    );
+    println!("C = {:.4} {}", conservation, if within { "✓" } else { "✗" });
     println!("drift = {:.4}", drift);
-    println!("status = {}", status);
+    println!("status = {}", config.classify(gamma, eta));
 
-    if drift > config.drift_tolerance {
+    if within {
+        println!("\n✓ Within conservation bounds");
+    } else {
         println!(
             "\n⚠ Drift exceeds tolerance ({:.2})",
             config.drift_tolerance
         );
-    } else {
-        println!("\n✓ Within conservation bounds");
     }
 }

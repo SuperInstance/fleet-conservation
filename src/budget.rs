@@ -16,6 +16,8 @@ pub enum DriftStatus {
     GenerationHeavy,
     /// η >> γ: high innovation relative to computation. Unusually efficient.
     InnovationHeavy,
+    /// Nothing was recorded, or the configuration cannot be used.
+    Unknown,
 }
 
 impl fmt::Display for DriftStatus {
@@ -24,6 +26,7 @@ impl fmt::Display for DriftStatus {
             DriftStatus::Balanced => write!(f, "✓ BALANCED"),
             DriftStatus::GenerationHeavy => write!(f, "⚠ GENERATION HEAVY"),
             DriftStatus::InnovationHeavy => write!(f, "⚡ INNOVATION HEAVY"),
+            DriftStatus::Unknown => write!(f, "? NOT KNOWN"),
         }
     }
 }
@@ -65,7 +68,8 @@ pub struct BudgetConfig {
     // Conservation thresholds
     /// How far from 1.0 before we flag drift.
     pub drift_tolerance: f64,
-    /// Threshold for warning about generation heaviness.
+    /// Share of γ (or of η) in γ + η above which the session is called
+    /// generation (or innovation) heavy. Must be in [0.5, 1].
     pub generation_warning_ratio: f64,
 }
 
@@ -133,6 +137,22 @@ impl BudgetConfig {
             diversity_budget: 50,
             drift_tolerance: 0.20,
             ..Self::default()
+        }
+    }
+
+    /// The status for two scores.
+    pub fn classify(&self, gamma: f64, eta: f64) -> DriftStatus {
+        let total = gamma + eta;
+        let ratio = self.generation_warning_ratio;
+        let usable = gamma >= 0.0 && eta >= 0.0 && total.is_finite() && total > 0.0;
+        if !usable || !(0.5..=1.0).contains(&ratio) {
+            DriftStatus::Unknown
+        } else if gamma / total > ratio {
+            DriftStatus::GenerationHeavy
+        } else if eta / total > ratio {
+            DriftStatus::InnovationHeavy
+        } else {
+            DriftStatus::Balanced
         }
     }
 

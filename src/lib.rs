@@ -1,14 +1,13 @@
 //! Fleet Conservation Tracker
 //!
-//! Implements the conservation law: γ + η = C
+//! Scores an agent session: γ + η = C
 //!
 //! Where:
-//! - γ (gamma) = generation/computation cost (tokens, API calls, time)
+//! - γ (gamma) = generation/computation cost score (tokens, time, tool calls)
 //! - η (eta) = innovation/novelty value (unique operations, code changes, discoveries)
-//! - C = constant budget (γ + η should ≈ 1.0 when normalized)
+//! - C = their sum. The two scores are independent: nothing forces C to be 1.
 //!
-//! When γ is high and η is low, the agent is spinning without producing value.
-//! When η is high and γ is low, the agent is being efficient and innovative.
+//! The status compares γ with η; drift says how far C is from 1.
 
 mod budget;
 mod eta;
@@ -60,27 +59,19 @@ impl ConservationTracker {
 
     /// Generate a conservation report for the current session.
     pub fn report(&self) -> ConservationReport {
-        let raw_gamma = self.gamma.normalized_cost(&self.config);
-        let raw_eta = self.eta.normalized_value(&self.config);
-        let conservation = raw_gamma + raw_eta;
+        let mut gamma = self.gamma.normalized_cost(&self.config);
+        let mut eta = self.eta.normalized_value(&self.config);
+        let status = self.config.classify(gamma, eta);
+        if !gamma.is_finite() || !eta.is_finite() {
+            (gamma, eta) = (0.0, 0.0);
+        }
+        let conservation = gamma + eta;
         let drift = (conservation - 1.0).abs();
 
-        let status = if drift <= self.config.drift_tolerance
-            && !self.is_generation_dominant(raw_gamma, raw_eta)
-            && !self.is_innovation_dominant(raw_gamma, raw_eta)
-        {
-            DriftStatus::Balanced
-        } else if drift > self.config.drift_tolerance
-            || self.is_generation_dominant(raw_gamma, raw_eta)
-        {
-            DriftStatus::GenerationHeavy
-        } else {
-            DriftStatus::InnovationHeavy
-        };
-
         ConservationReport {
-            gamma: raw_gamma,
-            eta: raw_eta,
+            gamma,
+            eta,
+            drift_tolerance: self.config.drift_tolerance,
             conservation,
             drift,
             status,
@@ -125,18 +116,11 @@ impl ConservationTracker {
     pub fn set_config(&mut self, config: BudgetConfig) {
         self.config = config;
     }
-
-    /// Check if generation dominates the budget (>75% of total activity with no innovation).
-    fn is_generation_dominant(&self, gamma: f64, eta: f64) -> bool {
-        let total = gamma + eta;
-        total > 0.0 && eta == 0.0 && gamma > 0.0
-    }
-
-    /// Check if innovation dominates the budget.
-    fn is_innovation_dominant(&self, gamma: f64, eta: f64) -> bool {
-        gamma == 0.0 && eta > 0.0
-    }
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;
 
 #[cfg(test)]
 mod tests {
