@@ -121,12 +121,19 @@ fn run_check(gamma: Option<f64>, eta: Option<f64>) {
 
     println!("γ = {:.4}", gamma);
     println!("η = {:.4}", eta);
-    println!("C = {:.4} {}", conservation, if drift <= 0.15 { "✓" } else { "✗" });
+    println!(
+        "C = {:.4} {}",
+        conservation,
+        if drift <= 0.15 { "✓" } else { "✗" }
+    );
     println!("drift = {:.4}", drift);
     println!("status = {}", status);
 
     if drift > config.drift_tolerance {
-        println!("\n⚠ Drift exceeds tolerance ({:.2})", config.drift_tolerance);
+        println!(
+            "\n⚠ Drift exceeds tolerance ({:.2})",
+            config.drift_tolerance
+        );
     } else {
         println!("\n✓ Within conservation bounds");
     }

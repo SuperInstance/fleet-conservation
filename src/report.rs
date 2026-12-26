@@ -6,7 +6,6 @@ use crate::DriftStatus;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-
 /// A snapshot of the conservation state at a point in time.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConservationReport {
@@ -79,8 +78,7 @@ impl ConservationReport {
 
     /// Check if a warning should be emitted.
     pub fn should_warn(&self, drift_threshold: f64) -> bool {
-        self.drift > drift_threshold
-            || matches!(self.status, DriftStatus::GenerationHeavy)
+        self.drift > drift_threshold || matches!(self.status, DriftStatus::GenerationHeavy)
     }
 
     /// Generate a warning message if applicable.
@@ -144,11 +142,7 @@ impl ReportFormatter {
         lines.push(format!(
             "  C (conservation) = {:.4} {}",
             report.conservation,
-            if report.drift <= 0.15 {
-                "✓"
-            } else {
-                "✗"
-            }
+            if report.drift <= 0.15 { "✓" } else { "✗" }
         ));
         lines.push(format!("  drift            = {:.4}", report.drift));
         lines.push(format!("  status           = {}", report.status));
