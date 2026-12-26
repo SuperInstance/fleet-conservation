@@ -6,7 +6,6 @@ use crate::DriftStatus;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-
 /// A snapshot of the conservation state at a point in time.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConservationReport {
@@ -20,6 +19,8 @@ pub struct ConservationReport {
     pub drift: f64,
     /// Current drift status.
     pub status: DriftStatus,
+    /// The configuration's drift tolerance when the report was made.
+    pub drift_tolerance: f64,
 
     // Raw generation metrics
     /// Total tokens consumed.
@@ -44,8 +45,22 @@ pub struct ConservationReport {
     pub unique_operations: usize,
 
     /// Session duration.
-    #[serde(skip)]
+    #[serde(with = "millis")]
     pub session_duration: chrono::Duration,
+}
+
+/// A duration saved as whole milliseconds.
+mod millis {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(d: &chrono::Duration, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_i64(d.num_milliseconds())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<chrono::Duration, D::Error> {
+        chrono::Duration::try_milliseconds(i64::deserialize(d)?)
+            .ok_or_else(|| serde::de::Error::custom("duration out of range"))
+    }
 }
 
 impl ConservationReport {
@@ -79,8 +94,11 @@ impl ConservationReport {
 
     /// Check if a warning should be emitted.
     pub fn should_warn(&self, drift_threshold: f64) -> bool {
-        self.drift > drift_threshold
-            || matches!(self.status, DriftStatus::GenerationHeavy)
+        !self.drift.le(&drift_threshold)
+            || matches!(
+                self.status,
+                DriftStatus::GenerationHeavy | DriftStatus::Unknown
+            )
     }
 
     /// Generate a warning message if applicable.
@@ -102,9 +120,9 @@ impl ConservationReport {
                 self.tests_passed,
             )),
             DriftStatus::Balanced => {
-                if self.drift > drift_threshold {
+                if !self.drift.le(&drift_threshold) {
                     Some(format!(
-                        "⚠ Conservation drift: C={:.3} (expected ≈1.0). \
+                        "⚠ Conservation drift: C={:.3} (tolerance is 1.0 ± {drift_threshold:.2}). \
                          γ={:.2} η={:.2}",
                         self.conservation, self.gamma, self.eta,
                     ))
@@ -112,12 +130,16 @@ impl ConservationReport {
                     None
                 }
             }
+            DriftStatus::Unknown => Some(
+                "? No finding: nothing was recorded, or the configuration cannot be used."
+                    .to_string(),
+            ),
             DriftStatus::InnovationHeavy => Some(format!(
                 "⚡ Unusually high innovation: η={:.2} vs γ={:.2} — \
                  Agent is being very efficient! {} lines changed across {} files with only {} tokens.",
                 self.eta,
                 self.gamma,
-                self.lines_added + self.lines_removed,
+                u64::from(self.lines_added) + u64::from(self.lines_removed),
                 self.files_changed,
                 self.total_tokens,
             )),
@@ -144,7 +166,7 @@ impl ReportFormatter {
         lines.push(format!(
             "  C (conservation) = {:.4} {}",
             report.conservation,
-            if report.drift <= 0.15 {
+            if report.drift <= report.drift_tolerance {
                 "✓"
             } else {
                 "✗"
@@ -176,8 +198,9 @@ impl ReportFormatter {
 
         // Visual bar
         let bar_width: usize = 40;
-        let gamma_chars = (report.gamma * bar_width as f64).round() as usize;
-        let eta_chars = (report.eta * bar_width as f64).round() as usize;
+        let chars = |score: f64| (score.clamp(0.0, 1.0) * bar_width as f64).round() as usize;
+        let gamma_chars = chars(report.gamma);
+        let eta_chars = chars(report.eta);
         let empty_chars = bar_width.saturating_sub(gamma_chars + eta_chars);
 
         lines.push("  γ ████████████████████░░░░░░░░░░░░░░░░░░░░ η".to_string());
@@ -189,7 +212,7 @@ impl ReportFormatter {
         ));
 
         // Warning if needed
-        if let Some(warning) = report.warning_message(0.15) {
+        if let Some(warning) = report.warning_message(report.drift_tolerance) {
             lines.push(String::new());
             lines.push(warning);
         }
@@ -304,6 +327,7 @@ mod tests {
             conservation: 0.98,
             drift: 0.02,
             status: DriftStatus::Balanced,
+            drift_tolerance: 0.15,
             total_tokens: 1000,
             total_api_calls: 5,
             total_duration_ms: 2000,

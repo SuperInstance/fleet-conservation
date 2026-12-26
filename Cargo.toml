@@ -1,9 +1,11 @@
 [package]
 name = "fleet-conservation"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Conservation law tracker: γ + η = C budget tracking for agent operations"
+description = "Generation (γ) and innovation (η) score tracker for agent operations"
 license = "MIT"
+repository = "https://github.com/SuperInstance/fleet-conservation"
+readme = "README.md"
 
 [[bin]]
 name = "fleet-conservation"

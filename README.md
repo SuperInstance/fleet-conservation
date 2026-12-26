@@ -1,23 +1,24 @@
 # fleet-conservation
 
-🔬 Conservation law tracker for agent operations: **γ + η = C**
+🔬 Generation and innovation score tracker for agent operations: **γ + η = C**
 
-## The Conservation Law
+## The idea
 
-SuperInstance agents operate under a conservation law where the total budget C is split between:
+A session is given two scores, and C is their sum:
 
 - **γ (gamma)** — Generation/computation cost: tokens, API calls, wall-clock time, tool calls
 - **η (eta)** — Innovation/novelty value: files changed, lines added/removed, tests passing, unique operations
 
-When normalized: **γ + η ≈ 1.0**
+Each is between 0 and 1, computed from its own counts against its own budgets. Nothing forces C to be 1: `drift` says how far it is from 1.
 
 ### What the values mean
 
 | Status | Meaning |
 |--------|---------|
-| **Balanced** (γ ≈ η) | Agent is operating efficiently — spending compute to produce value |
-| **Generation Heavy** (γ >> η) | Agent is spinning — lots of compute, little output. Possibly stuck in a loop |
-| **Innovation Heavy** (η >> γ) | Agent is being unusually efficient — lots of output for little compute |
+| **Balanced** | Neither score is more than 75% of γ + η (`generation_warning_ratio`) |
+| **Generation Heavy** | γ is more than 75% — lots of compute, little recorded output |
+| **Innovation Heavy** | η is more than 75% — lots of recorded output for little compute |
+| **Not known** | Nothing recorded, or a weight or ratio that cannot be used |
 
 ## Quick Start
 
@@ -57,105 +58,13 @@ cargo run -- demo
 cargo run -- check --gamma 0.72 --eta 0.28
 ```
 
-## forgecode Integration
+## Hooking it up
 
-The tracker integrates with [forgecode's hook system](https://github.com/your-org/forgecode). The forgecode hook system provides lifecycle events:
-
-- `Start` / `End` — session lifecycle
-- `Request` / `Response` — LLM calls
-- `ToolcallStart` / `ToolcallEnd` — tool execution
-
-### Integration Pattern
-
-```rust
-use async_trait::async_trait;
-use forge_domain::{EventData, EventHandle, Conversation, RequestPayload, ResponsePayload,
-                   ToolcallEndPayload, EndPayload};
-use fleet_conservation::{ConservationTracker, BudgetConfig, GenerationEvent, InnovationEvent};
-use std::sync::Mutex;
-
-/// A forgecode hook that tracks conservation budget.
-///
-/// Usage:
-/// ```rust
-/// let conservation_hook = Hook::default()
-///     .on_request(ConservationHook::on_request(tracker.clone()))
-///     .on_toolcall_end(ConservationHook::on_toolcall_end(tracker.clone()))
-///     .on_end(ConservationHook::on_end(tracker.clone()));
-/// ```
-pub struct ConservationHook {
-    tracker: Mutex<ConservationTracker>,
-}
-
-impl ConservationHook {
-    pub fn new(config: BudgetConfig) -> Self {
-        Self {
-            tracker: Mutex::new(ConservationTracker::new(config)),
-        }
-    }
-
-    /// Handler for Request events — record generation cost after each LLM call.
-    ///
-    /// Attach to `on_request` to track tokens and timing.
-    pub fn on_request_handler(&self) -> impl EventHandle<EventData<RequestPayload>> {
-        // In on_request, we know a request is about to be made
-        // Record generation event with estimated cost
-        |event: &EventData<RequestPayload>, _conversation: &mut Conversation| {
-            // The request_count from the payload tells us how many requests
-            // have been made. We record one generation event per request.
-            async move { Ok(()) }
-        }
-    }
-
-    /// Handler for ToolcallEnd events — record innovation when tools produce output.
-    ///
-    /// File edit tools, test runners, etc. count as innovation.
-    pub fn on_toolcall_end_handler(&self) -> impl EventHandle<EventData<ToolcallEndPayload>> {
-        |event: &EventData<ToolcallEndPayload>, _conversation: &mut Conversation| async move {
-            let tool_name = event.payload.tool_call.name.as_ref();
-            // File editing tools produce innovation
-            let is_productive = matches!(
-                tool_name,
-                "write" | "edit" | "patch" | "apply_patch"
-            );
-            if is_productive {
-                // Record innovation based on tool output
-            }
-            Ok(())
-        }
-    }
-
-    /// Handler for End events — print the final conservation report.
-    ///
-    /// If drift exceeds the threshold, inject a warning into the conversation.
-    pub fn on_end_handler(&self) -> impl EventHandle<EventData<EndPayload>> {
-        |event: &EventData<EndPayload>, _conversation: &mut Conversation| async move {
-            // In a real integration, the tracker would be accessed here
-            // and the report logged or injected as a system reminder
-            Ok(())
-        }
-    }
-}
-```
-
-### Hook Wiring (conceptual)
-
-```rust
-// In your forgecode app setup:
-let conservation = ConservationHook::new(BudgetConfig::default());
-
-let hook = Hook::default()
-    .on_request(conservation.on_request_handler())
-    .on_toolcall_end(conservation.on_toolcall_end_handler())
-    .on_end(conservation.on_end_handler());
-
-// Combine with other hooks (doom loop detection, compaction, etc.)
-let combined = hook.zip(doom_loop_hook).zip(compaction_hook);
-```
+Call `record_generation` from your agent's after-request hook and `record_innovation` from its after-tool hook. The crate has no built-in integration with any agent framework.
 
 ## Architecture
 
-```
+```text
 fleet-conservation/
 ├── src/
 │   ├── lib.rs        — ConservationTracker (main API)
@@ -176,6 +85,16 @@ fleet-conservation/
 | `short_session` | 2K | 10s | 20 | Quick fixes |
 | `long_session` | 100K | 10m | 500 | Complex projects |
 | `ci_pipeline` | 50K | 5m | 200 | CI/CD |
+
+## Install
+
+```sh
+cargo add fleet-conservation
+```
+
+## Version history
+
+- **0.2.0** — see `CHANGELOG.md`; release dates: see crates.io.
 
 ## License
 

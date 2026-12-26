@@ -49,11 +49,11 @@ impl InnovationTracker {
 
     /// Record an innovation event.
     pub fn record(&mut self, event: InnovationEvent) {
-        self.total_files_changed += event.files_changed;
-        self.total_lines_added += event.lines_added;
-        self.total_lines_removed += event.lines_removed;
-        self.total_tests_passed += event.tests_passed;
-        self.event_count += 1;
+        self.total_files_changed = self.total_files_changed.saturating_add(event.files_changed);
+        self.total_lines_added = self.total_lines_added.saturating_add(event.lines_added);
+        self.total_lines_removed = self.total_lines_removed.saturating_add(event.lines_removed);
+        self.total_tests_passed = self.total_tests_passed.saturating_add(event.tests_passed);
+        self.event_count = self.event_count.saturating_add(1);
 
         if let Some(op) = &event.operation_type {
             self.unique_operations.insert(op.clone());
@@ -99,7 +99,15 @@ impl InnovationTracker {
     ///
     /// We also give a bonus for removals (cleanup is valuable!).
     pub fn normalized_value(&self, config: &crate::BudgetConfig) -> f64 {
-        let total_lines = self.total_lines_added + self.total_lines_removed;
+        let weights = [
+            config.line_weight,
+            config.test_weight,
+            config.diversity_weight,
+        ];
+        if !weights.iter().all(|w| w.is_finite() && *w >= 0.0) {
+            return f64::NAN;
+        }
+        let total_lines = u64::from(self.total_lines_added) + u64::from(self.total_lines_removed);
         let line_ratio = if config.line_budget > 0 {
             (total_lines as f64 / config.line_budget as f64).min(1.0)
         } else {

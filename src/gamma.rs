@@ -40,10 +40,10 @@ impl GenerationTracker {
 
     /// Record a generation event.
     pub fn record(&mut self, event: GenerationEvent) {
-        self.total_tokens_used += event.tokens_used;
-        self.total_duration_ms += event.duration_ms;
-        self.total_tool_calls += event.tool_calls;
-        self.event_count += 1;
+        self.total_tokens_used = self.total_tokens_used.saturating_add(event.tokens_used);
+        self.total_duration_ms = self.total_duration_ms.saturating_add(event.duration_ms);
+        self.total_tool_calls = self.total_tool_calls.saturating_add(event.tool_calls);
+        self.event_count = self.event_count.saturating_add(1);
     }
 
     /// Total tokens used across all events.
@@ -73,8 +73,18 @@ impl GenerationTracker {
     /// - Duration ratio (duration / duration budget)
     /// - Tool call density (tool_calls / call budget)
     ///
-    /// Each component is capped at 1.0, then weighted and summed.
+    /// Each component is capped at 1.0, then weighted and summed. A budget of 0
+    /// switches its component off. NaN if a weight is negative or not finite.
     pub fn normalized_cost(&self, config: &crate::BudgetConfig) -> f64 {
+        let weights = [
+            config.token_weight,
+            config.duration_weight,
+            config.call_weight,
+        ];
+        if !weights.iter().all(|w| w.is_finite() && *w >= 0.0) {
+            return f64::NAN;
+        }
+
         let token_ratio = if config.token_budget > 0 {
             (self.total_tokens_used as f64 / config.token_budget as f64).min(1.0)
         } else {
